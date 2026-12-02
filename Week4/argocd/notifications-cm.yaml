@@ -1,0 +1,73 @@
+# ArgoCD Notifications: Slack (incoming webhook) messages for failed syncs and degraded health.
+# The webhook URL itself is NOT stored here. It lives in the Secret "argocd-notifications-secret"
+# under the key "slack-webhook-url" (see README, step 9).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  # Link shown in messages (your port-forwarded ArgoCD UI)
+  context: |
+    argocdUrl: https://localhost:8081
+
+  # Service: a generic webhook that posts JSON to the Slack incoming-webhook URL
+  service.webhook.slack: |
+    url: $slack-webhook-url
+    headers:
+      - name: Content-Type
+        value: application/json
+
+  # Templates (the message body)
+  template.app-sync-failed: |
+    webhook:
+      slack:
+        method: POST
+        body: |
+          {
+            "text": ":x: ArgoCD sync FAILED for application *{{.app.metadata.name}}*",
+            "attachments": [{
+              "color": "#E01E5A",
+              "fields": [
+                {"title": "Revision", "value": "{{.app.status.sync.revision}}", "short": true},
+                {"title": "Phase", "value": "{{.app.status.operationState.phase}}", "short": true},
+                {"title": "Finished at", "value": "{{.app.status.operationState.finishedAt}}", "short": true},
+                {"title": "Open in ArgoCD", "value": "{{.context.argocdUrl}}/applications/{{.app.metadata.name}}", "short": false}
+              ],
+              "text": {{ .app.status.operationState.message | toJson }}
+            }]
+          }
+
+  template.app-health-degraded: |
+    webhook:
+      slack:
+        method: POST
+        body: |
+          {
+            "text": ":warning: Application *{{.app.metadata.name}}* is *Degraded* (revision {{.app.status.sync.revision}}). {{.context.argocdUrl}}/applications/{{.app.metadata.name}}"
+          }
+
+  template.app-sync-succeeded: |
+    webhook:
+      slack:
+        method: POST
+        body: |
+          {
+            "text": ":white_check_mark: Application *{{.app.metadata.name}}* synced revision {{.app.status.sync.revision}} at {{.app.status.operationState.finishedAt}}"
+          }
+
+  # Triggers (when to send)
+  trigger.on-sync-failed: |
+    - description: Application syncing has failed
+      send: [app-sync-failed]
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed']
+
+  trigger.on-health-degraded: |
+    - description: Application has degraded
+      send: [app-health-degraded]
+      when: app.status.health.status == 'Degraded'
+
+  trigger.on-sync-succeeded: |
+    - description: Application syncing has succeeded
+      send: [app-sync-succeeded]
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded']

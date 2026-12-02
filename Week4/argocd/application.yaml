@@ -1,0 +1,45 @@
+# ArgoCD Application: watches the Helm chart in Git and keeps the cluster in sync with it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: microservices
+  namespace: argocd
+  annotations:
+    # Send a Slack message when a sync fails (see notifications-cm.yaml)
+    notifications.argoproj.io/subscribe.on-sync-failed.slack: ""
+    notifications.argoproj.io/subscribe.on-health-degraded.slack: ""
+    # Optional: uncomment to also get a message on every successful sync
+    # notifications.argoproj.io/subscribe.on-sync-succeeded.slack: ""
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io   # deleting the app also deletes what it deployed
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/doaaabdelwahed/Devops_Internship.git
+    targetRevision: master
+    path: Week4/helm/microservices
+    helm:
+      releaseName: microservices
+      valueFiles:
+        - values.yaml
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: microservices
+
+  syncPolicy:
+    automated:
+      prune: true      # delete resources that were removed from Git
+      selfHeal: true   # undo manual changes made with kubectl
+    syncOptions:
+      - CreateNamespace=true
+    managedNamespaceMetadata:
+      labels:
+        istio-injection: enabled   # keep Istio sidecar injection on the namespace
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m

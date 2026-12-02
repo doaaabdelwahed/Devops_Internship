@@ -1,20 +1,26 @@
-name: CI - lint, test, build & push images
+name: CI/CD - lint, test, build, push & update manifests
 
 on:
   push:
     branches: [master]
     paths:
-      - "Week3/services/**"
+      - "Week4/services/**"
       - ".github/workflows/ci.yml"
   pull_request:
     branches: [master]
     paths:
-      - "Week3/services/**"
+      - "Week4/services/**"
   workflow_dispatch: {}
+
+# Never run two pipelines on master at the same time (avoids push conflicts in update-manifests)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
-  SERVICES_DIR: Week3/services
+  SERVICES_DIR: Week4/services
+  VALUES_FILE: Week4/helm/microservices/values.yaml
 
 jobs:
   lint-test:
@@ -110,3 +116,45 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  # CD hand-off: write the new image tag into Git. ArgoCD watches Git and deploys it.
+  update-manifests:
+    name: Update image tags in Helm values (GitOps)
+    needs: build-push
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # needed to push the commit back to the repo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0       # full history so "git pull --rebase" works
+
+      - name: Set image tag to sha-<short commit>
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"     # same tag the metadata-action pushed
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          TAG="$TAG" yq -i '.backend.image.tag = strenv(TAG) | .frontend.image.tag = strenv(TAG)' "$VALUES_FILE"
+          echo "New tags in $VALUES_FILE:"
+          yq '.backend.image, .frontend.image' "$VALUES_FILE"
+
+      - name: Commit and push
+        run: |
+          if git diff --quiet; then
+            echo "Tag already up to date, nothing to commit."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$VALUES_FILE"
+          git commit -m "ci: deploy images ${TAG} [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && break
+            echo "Push failed, retrying ($i)..."; sleep 5
+          done
+
+      - name: Summary
+        run: |
+          echo "### Deployed via GitOps" >> "$GITHUB_STEP_SUMMARY"
+          echo "Updated \`$VALUES_FILE\` to image tag \`${TAG}\`. ArgoCD will sync it to the cluster." >> "$GITHUB_STEP_SUMMARY"

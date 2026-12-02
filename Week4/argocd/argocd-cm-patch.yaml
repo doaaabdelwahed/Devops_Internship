@@ -1,0 +1,4 @@
+# Check Git every 60s instead of the default (~3 minutes), so syncs happen faster.
+# Apply with: kubectl patch configmap argocd-cm -n argocd --patch-file argocd/argocd-cm-patch.yaml
+data:
+  timeout.reconciliation: 60s
