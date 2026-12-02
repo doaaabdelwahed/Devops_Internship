@@ -5,7 +5,7 @@ securityContext:
   runAsGroup: 1001
 # Frontend: Angular served by Nginx (Nginx listens on 8080 inside the container)
 frontend:
-  replicaCount: 1
+  replicaCount: 2
   image:
     # Built and pushed by the CI pipeline. The tag is updated automatically by CI
     # (job "update-manifests") and deployed by ArgoCD — don't edit it by hand.
