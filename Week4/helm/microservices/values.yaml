@@ -10,7 +10,7 @@ frontend:
     # Built and pushed by the CI pipeline. The tag is updated automatically by CI
     # (job "update-manifests") and deployed by ArgoCD — don't edit it by hand.
     repository: ghcr.io/doaaabdelwahed/devops-internship-frontend
-    tag: "sha-9c6b2e1"
+    tag: "sha-e3d78bf"
     pullPolicy: IfNotPresent # sha-* tags never change, so the cached image is always correct
   port: 8080
   service:
@@ -30,7 +30,7 @@ backend:
   replicaCount: 1
   image:
     repository: ghcr.io/doaaabdelwahed/devops-internship-backend
-    tag: "sha-9c6b2e1"
+    tag: "sha-e3d78bf"
     pullPolicy: nothing
   port: 3000
   service:
