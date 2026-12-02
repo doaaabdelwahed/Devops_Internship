@@ -3,7 +3,6 @@ securityContext:
   runAsNonRoot: true
   runAsUser: 1001
   runAsGroup: 1001
-
 # Frontend: Angular served by Nginx (Nginx listens on 8080 inside the container)
 frontend:
   replicaCount: 1
@@ -11,8 +10,8 @@ frontend:
     # Built and pushed by the CI pipeline. The tag is updated automatically by CI
     # (job "update-manifests") and deployed by ArgoCD — don't edit it by hand.
     repository: ghcr.io/doaaabdelwahed/devops-internship-frontend
-    tag: "latest"
-    pullPolicy: IfNotPresent      # sha-* tags never change, so the cached image is always correct
+    tag: "sha-9c6b2e1"
+    pullPolicy: IfNotPresent # sha-* tags never change, so the cached image is always correct
   port: 8080
   service:
     type: ClusterIP
@@ -26,13 +25,12 @@ frontend:
       memory: 256Mi
   healthCheck:
     path: /health
-
 # Backend: NestJS API (Service name must stay "backend": nginx.conf proxies to http://backend:3000)
 backend:
   replicaCount: 1
   image:
     repository: ghcr.io/doaaabdelwahed/devops-internship-backend
-    tag: "latest"
+    tag: "sha-9c6b2e1"
     pullPolicy: IfNotPresent
   port: 3000
   service:
@@ -47,14 +45,12 @@ backend:
       memory: 256Mi
   healthCheck:
     path: /health
-
 # Istio
 istio:
-  enabled: true          # adds sidecar.istio.io/inject label to the pods
+  enabled: true # adds sidecar.istio.io/inject label to the pods
   mtls:
     enabled: true
-    mode: STRICT         # STRICT | PERMISSIVE
-
+    mode: STRICT # STRICT | PERMISSIVE
 # Kong API Gateway (Week 3) — requires Kong installed in the cluster first
 kong:
   enabled: true
