@@ -16,6 +16,7 @@ export class AppController {
     return {
       service: 'backend',
       framework: 'NestJS',
+      version: '1.1.0',
       runtime: process.version,
       timestamp: new Date().toISOString(),
     };
