@@ -31,7 +31,7 @@ backend:
   image:
     repository: ghcr.io/doaaabdelwahed/devops-internship-backend
     tag: "sha-e3d78bf"
-    pullPolicy: nothing2
+    pullPolicy: IfNotPresent
   port: 3000
   service:
     type: ClusterIP
