@@ -511,44 +511,6 @@ Builds on Week 3 (NestJS + Angular on Minikube, Helm, Istio strict mTLS, Kong ga
 - **CI → CD hand-off**: CI builds images, then writes the new `sha-` tag into Git; ArgoCD deploys it
 - **Slack notifications** when a sync fails or the app becomes degraded
 
-## Architecture
-
-```mermaid
-flowchart LR
-    dev([Developer]) -->|1. git push<br/>code change| repo[(GitHub repo<br/>Devops_Internship)]
-
-    subgraph GHA[GitHub Actions - CI]
-        lint[lint-test<br/>ESLint, Jest, build] --> build[build-push<br/>docker build]
-        build --> upd[update-manifests<br/>yq: set tag = sha-xxxxxxx]
-    end
-
-    repo -->|2. triggers| lint
-    build -->|3. push image<br/>sha-xxxxxxx, latest| ghcr[(GHCR<br/>container registry)]
-    upd -->|4. commit values.yaml<br/>ci: deploy images ... skip ci| repo
-
-    subgraph K8S[Minikube cluster]
-        subgraph argocd[namespace: argocd]
-            argo[ArgoCD<br/>application-controller]
-            notif[notifications-controller]
-        end
-        subgraph ms[namespace: microservices - Istio STRICT mTLS]
-            fe[frontend<br/>nginx + istio-proxy]
-            be[backend<br/>nestjs + istio-proxy]
-        end
-        subgraph kongns[namespace: kong]
-            kong[Kong gateway<br/>+ istio-proxy]
-        end
-    end
-
-    argo -->|5. poll every 60s<br/>detect new commit| repo
-    argo -->|6. helm template + apply| ms
-    ms -->|7. pull image| ghcr
-    notif -->|sync failed / degraded| slack([Slack channel])
-    user([Client]) -->|:8080| kong --> fe
-    kong -->|/api + API key + 5 req/min| be
-```
-
-Plain-text version:
 
 ```text
  Developer ──git push──► GitHub repo ◄─────────────── commit new tag (CI bot) ─┐
