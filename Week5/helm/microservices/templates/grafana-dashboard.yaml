@@ -1,0 +1,18 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.grafanaDashboard.enabled }}
+# Dashboard as code: Grafana's sidecar finds ConfigMaps labelled grafana_dashboard=1 in any
+# namespace and loads them. Edit dashboards/*.json in Git, push, ArgoCD syncs, Grafana reloads.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-microservices
+  namespace: {{ .Release.Namespace }}
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: {{ .Values.monitoring.grafanaDashboard.folder | quote }}
+data:
+  {{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+  {{- end }}
+{{- end }}

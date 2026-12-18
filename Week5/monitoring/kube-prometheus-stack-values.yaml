@@ -1,0 +1,135 @@
+# Values for prometheus-community/kube-prometheus-stack (Prometheus Operator, Prometheus,
+# Alertmanager, Grafana, kube-state-metrics, node-exporter), tuned for Minikube.
+#
+#   helm install monitoring prometheus-community/kube-prometheus-stack \
+#     -n monitoring -f Week5/monitoring/kube-prometheus-stack-values.yaml
+#
+# With release name "monitoring" the Services are:
+#   monitoring-grafana:80 | monitoring-kube-prometheus-prometheus:9090 | monitoring-kube-prometheus-alertmanager:9093
+
+# ---------------------------------------------------------------- Minikube
+# Minikube's control-plane components don't expose metrics to other pods, so scraping
+# them only creates "TargetDown" noise. Turn them (and their default rules) off.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+defaultRules:
+  create: true
+  rules:
+    etcd: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeControllerManager: false
+    kubeProxy: false
+
+# node-exporter fails on Docker Desktop / WSL with "path / is mounted on / but it is not a shared mount"
+prometheus-node-exporter:
+  hostRootFsMount:
+    enabled: false
+
+# ---------------------------------------------------------------- Prometheus
+prometheus:
+  prometheusSpec:
+    # By default Prometheus only picks up monitors/rules labelled release=monitoring.
+    # Our PodMonitor and PrometheusRule come from the microservices chart (deployed by ArgoCD),
+    # so select them from every namespace instead.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 2d
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi
+
+# ---------------------------------------------------------------- Grafana
+grafana:
+  # Admin password is generated into the Secret "monitoring-grafana" (see README)
+  defaultDashboardsTimezone: browser
+  sidecar:
+    dashboards:
+      enabled: true
+      # Load every ConfigMap labelled grafana_dashboard=1, from ANY namespace.
+      # Our dashboard ConfigMap lives in "microservices" and is deployed by ArgoCD from Git.
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+# ---------------------------------------------------------------- Alertmanager
+alertmanager:
+  alertmanagerSpec:
+    # The Slack webhook URL is NOT in Git. It's read from this Secret, mounted at
+    # /etc/alertmanager/secrets/alertmanager-slack/ (create it before installing — see README)
+    secrets:
+      - alertmanager-slack
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: slack
+      group_by: [alertname, namespace]
+      group_wait: 30s        # wait to batch alerts that start together
+      group_interval: 2m     # how often to send updates for a group
+      repeat_interval: 1h    # re-send while still firing
+      routes:
+        # Watchdog always fires (it proves the pipeline works) and InfoInhibitor is internal: drop both
+        - receiver: "null"
+          matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
+        # info-level default rules (e.g. CPUThrottlingHigh) are too noisy for a chat channel
+        - receiver: "null"
+          matchers: ['severity = "info"']
+    inhibit_rules:
+      # If the same alert fires as critical and warning, only notify the critical one
+      - source_matchers: ['severity = "critical"']
+        target_matchers: ['severity =~ "warning|info"']
+        equal: [namespace, alertname]
+      - source_matchers: ['alertname = "InfoInhibitor"']
+        target_matchers: ['severity = "info"']
+        equal: [namespace]
+    receivers:
+      - name: "null"
+      - name: slack
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-slack/slack-webhook-url
+            send_resolved: true
+            color: '{{ if eq .Status "firing" }}{{ if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}{{ else }}good{{ end }}'
+            title: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.severity }})'
+            text: |-
+              {{ range .Alerts }}
+              *{{ .Annotations.summary }}*
+              {{ .Annotations.description }}
+              {{- if .Labels.destination_workload }}
+              • service: `{{ .Labels.destination_workload }}`{{ end }}
+              {{- if .Labels.pod }}
+              • pod: `{{ .Labels.pod }}`{{ end }}
+              • started: {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
+              {{- if .Annotations.runbook_url }}
+              • runbook: {{ .Annotations.runbook_url }}{{ end }}
+              {{ end }}
+    templates:
+      - /etc/alertmanager/config/*.tmpl

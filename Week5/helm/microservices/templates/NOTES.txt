@@ -1,0 +1,20 @@
+Installed {{ .Chart.Name }} in namespace "{{ .Release.Namespace }}" (mTLS: {{ if .Values.istio.mtls.enabled }}{{ .Values.istio.mtls.mode }}{{ else }}off{{ end }}).
+
+Pods should show 2/2 READY (app + istio-proxy):
+  kubectl get pods -n {{ .Release.Namespace }}
+
+Open the app:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/frontend-service 4200:{{ .Values.frontend.service.port }}
+  http://localhost:4200
+{{- if .Values.monitoring.enabled }}
+
+Observability (Week 5):
+  - PodMonitor "istio-sidecars" scrapes: {{ join ", " .Values.monitoring.scrapeNamespaces }}
+  {{- if .Values.monitoring.alerts.enabled }}
+  - PrometheusRule "microservices-alerts": HighLatency, HighErrorRate, PodCrashLooping, ServiceDown, HighMemoryUsage
+  {{- end }}
+  {{- if .Values.monitoring.grafanaDashboard.enabled }}
+  - Grafana dashboard "Microservices — Golden Signals" (folder: {{ .Values.monitoring.grafanaDashboard.folder }})
+  {{- end }}
+  kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
+{{- end }}

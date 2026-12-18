@@ -1,0 +1,106 @@
+# Both images already run as UID 1001 (USER in the Dockerfiles); enforced here too
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+# Frontend: Angular served by Nginx (Nginx listens on 8080 inside the container)
+frontend:
+  replicaCount: 1
+  image:
+    # Built and pushed by the CI pipeline. The tag is updated automatically by CI
+    # (job "update-manifests") and deployed by ArgoCD — don't edit it by hand.
+    repository: ghcr.io/doaaabdelwahed/devops-internship-frontend
+    tag: "sha-e3d78bf"
+    pullPolicy: IfNotPresent # sha-* tags never change, so the cached image is always correct
+  port: 8080
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  healthCheck:
+    path: /health
+# Backend: NestJS API (Service name must stay "backend": nginx.conf proxies to http://backend:3000)
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/doaaabdelwahed/devops-internship-backend
+    tag: "sha-e3d78bf"
+    pullPolicy: IfNotPresent
+  port: 3000
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  healthCheck:
+    path: /health
+  # Prometheus metrics exposed by the NestJS app (prom-client)
+  metrics:
+    enabled: true
+    path: /metrics
+  # /simulate/error, /simulate/slow, /simulate/crash — used to test alerts (docs/RUNBOOK.md).
+  # Keep false in any real environment.
+  chaos:
+    enabled: true
+# Istio
+istio:
+  enabled: true # adds sidecar.istio.io/inject label to the pods
+  mtls:
+    enabled: true
+    mode: STRICT # STRICT | PERMISSIVE
+# Kong API Gateway (Week 3) — requires Kong installed in the cluster first
+kong:
+  enabled: true
+  ingressClassName: kong
+  # Public route: / -> frontend-service (Angular UI)
+  frontend:
+    path: /
+  # Protected route: /api -> backend (API key + rate limit)
+  api:
+    path: /api
+    keyAuth:
+      enabled: true
+      keyNames: ["apikey"]
+    rateLimit:
+      enabled: true
+      minute: 5
+      policy: local
+# Observability (Week 5) — requires kube-prometheus-stack installed first (monitoring/README)
+monitoring:
+  enabled: true
+  # Scrape the Istio sidecars (port 15020) of pods in these namespaces.
+  # The sidecar returns Envoy metrics + the app's own /metrics merged together.
+  scrapeNamespaces: [microservices, kong]
+  scrapeInterval: 15s
+  grafanaDashboard:
+    enabled: true
+    folder: Microservices
+  alerts:
+    enabled: true
+    runbookBaseUrl: https://github.com/doaaabdelwahed/Devops_Internship/blob/master/Week5/docs/RUNBOOK.md
+    highLatency:
+      p95Ms: 500          # p95 latency above this ...
+      for: 2m             # ... for this long
+    highErrorRate:
+      percent: 5          # share of 5xx responses
+      minRps: 0.1         # ignore services with almost no traffic
+      for: 2m
+    podCrashLooping:
+      restarts: 3         # restarts within the window below
+      window: 10m
+    serviceDown:
+      for: 1m
+    highMemory:
+      percent: 90         # working set vs. memory limit
+      for: 5m

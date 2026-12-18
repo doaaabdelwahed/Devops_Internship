@@ -1,0 +1,38 @@
+{{- if .Values.monitoring.enabled }}
+# Prometheus scrapes every Istio sidecar on port 15020 (/stats/prometheus).
+# That endpoint returns Envoy's istio_* metrics AND the app's own metrics (Istio "metrics merging"),
+# so the dashboard and alerts get request rate / errors / latency for every meshed service.
+# Port 15020 is served by the Istio agent itself, outside mTLS, so it works with STRICT mode.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: istio-sidecars
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: microservices
+spec:
+  namespaceSelector:
+    matchNames:
+      {{- toYaml .Values.monitoring.scrapeNamespaces | nindent 6 }}
+  selector: {}
+  podMetricsEndpoints:
+    - path: /stats/prometheus
+      interval: {{ .Values.monitoring.scrapeInterval }}
+      relabelings:
+        # only the istio-proxy container's endpoint, only pods Istio marked for scraping
+        - action: keep
+          sourceLabels: [__meta_kubernetes_pod_container_name]
+          regex: istio-proxy
+        - action: keep
+          sourceLabels: [__meta_kubernetes_pod_annotationpresent_prometheus_io_scrape]
+          regex: "true"
+        # scrape <pod IP>:<port from the prometheus.io/port annotation> (15020 after injection)
+        - action: replace
+          sourceLabels: [__meta_kubernetes_pod_annotation_prometheus_io_port, __meta_kubernetes_pod_ip]
+          regex: (\d+);((([0-9]+?)(\.|$)){4})
+          replacement: $2:$1
+          targetLabel: __address__
+        - action: replace
+          sourceLabels: [__meta_kubernetes_pod_label_app]
+          targetLabel: app
+{{- end }}

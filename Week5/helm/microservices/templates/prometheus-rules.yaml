@@ -1,0 +1,102 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.alerts.enabled }}
+{{- $ns := .Release.Namespace }}
+{{- $a := .Values.monitoring.alerts }}
+{{- $rb := $a.runbookBaseUrl }}
+# Alert rules for the microservices namespace. Prometheus evaluates them, Alertmanager routes
+# firing alerts to Slack. Every alert links to its section in docs/RUNBOOK.md.
+# Note: {{`{{ $labels.x }}`}} / {{`{{ $value }}`}} are Prometheus templates, escaped so Helm leaves them alone.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: microservices-alerts
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/part-of: microservices
+spec:
+  groups:
+    - name: microservices.golden-signals
+      rules:
+        # 1) Latency: p95 of requests received by a service (measured by its Istio sidecar)
+        - alert: HighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (destination_workload, le) (
+                rate(istio_request_duration_milliseconds_bucket{reporter="destination", destination_workload_namespace="{{ $ns }}"}[2m])
+              )
+            ) > {{ $a.highLatency.p95Ms }}
+          for: {{ $a.highLatency.for }}
+          labels:
+            severity: warning
+            namespace: {{ $ns }}
+          annotations:
+            summary: {{`"High p95 latency on {{ $labels.destination_workload }}"`}}
+            description: {{ printf "p95 latency of {{ $labels.destination_workload }} is {{ $value | printf \"%%.0f\" }} ms (threshold %v ms) for more than %s." $a.highLatency.p95Ms $a.highLatency.for | quote }}
+            runbook_url: {{ printf "%s#highlatency" $rb }}
+
+        # 2) Errors: share of 5xx responses
+        - alert: HighErrorRate
+          expr: |
+            (
+              sum by (destination_workload) (rate(istio_requests_total{reporter="destination", destination_workload_namespace="{{ $ns }}", response_code=~"5.."}[2m]))
+              /
+              sum by (destination_workload) (rate(istio_requests_total{reporter="destination", destination_workload_namespace="{{ $ns }}"}[2m]))
+            ) * 100 > {{ $a.highErrorRate.percent }}
+            and
+            sum by (destination_workload) (rate(istio_requests_total{reporter="destination", destination_workload_namespace="{{ $ns }}"}[2m])) > {{ $a.highErrorRate.minRps }}
+          for: {{ $a.highErrorRate.for }}
+          labels:
+            severity: critical
+            namespace: {{ $ns }}
+          annotations:
+            summary: {{`"High 5xx error rate on {{ $labels.destination_workload }}"`}}
+            description: {{ printf "{{ $value | printf \"%%.1f\" }}%% of requests to {{ $labels.destination_workload }} fail with 5xx (threshold %v%%) for more than %s." $a.highErrorRate.percent $a.highErrorRate.for | quote }}
+            runbook_url: {{ printf "%s#higherrorrate" $rb }}
+
+    - name: microservices.pods
+      rules:
+        # 3) Pod crash: container keeps restarting
+        - alert: PodCrashLooping
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}"}[{{ $a.podCrashLooping.window }}]) >= {{ $a.podCrashLooping.restarts }}
+            or
+            max_over_time(kube_pod_container_status_waiting_reason{namespace="{{ $ns }}", reason="CrashLoopBackOff"}[2m]) >= 1
+          for: 0m
+          labels:
+            severity: critical
+            namespace: {{ $ns }}
+          annotations:
+            summary: {{`"Pod {{ $labels.pod }} is crash looping"`}}
+            description: {{ printf "Container {{ $labels.container }} in pod {{ $labels.pod }} restarted %v+ times in %s or is in CrashLoopBackOff." $a.podCrashLooping.restarts $a.podCrashLooping.window | quote }}
+            runbook_url: {{ printf "%s#podcrashlooping" $rb }}
+
+        # 4) Availability: a deployment has no ready pods
+        - alert: ServiceDown
+          expr: |
+            kube_deployment_status_replicas_available{namespace="{{ $ns }}"} == 0
+            and
+            kube_deployment_spec_replicas{namespace="{{ $ns }}"} > 0
+          for: {{ $a.serviceDown.for }}
+          labels:
+            severity: critical
+            namespace: {{ $ns }}
+          annotations:
+            summary: {{`"Deployment {{ $labels.deployment }} has no available pods"`}}
+            description: {{ printf "{{ $labels.deployment }} has had 0 available replicas for more than %s. The service is down." $a.serviceDown.for | quote }}
+            runbook_url: {{ printf "%s#servicedown" $rb }}
+
+        # 5) Saturation: memory close to the container limit (an OOMKill is next)
+        - alert: HighMemoryUsage
+          expr: |
+            max by (pod, container) (container_memory_working_set_bytes{namespace="{{ $ns }}", container=~"backend|frontend"})
+            /
+            max by (pod, container) (kube_pod_container_resource_limits{namespace="{{ $ns }}", resource="memory", container=~"backend|frontend"})
+            * 100 > {{ $a.highMemory.percent }}
+          for: {{ $a.highMemory.for }}
+          labels:
+            severity: warning
+            namespace: {{ $ns }}
+          annotations:
+            summary: {{`"Container {{ $labels.container }} in {{ $labels.pod }} is close to its memory limit"`}}
+            description: {{ printf "Memory working set is {{ $value | printf \"%%.0f\" }}%% of the limit (threshold %v%%) for more than %s." $a.highMemory.percent $a.highMemory.for | quote }}
+            runbook_url: {{ printf "%s#highmemoryusage" $rb }}
+{{- end }}

@@ -1,0 +1,59 @@
+# Steady background traffic for the dashboards ("simulated load").
+# Runs INSIDE the mesh (Istio sidecar) so it can talk to the STRICT-mTLS services directly,
+# without going through Kong's 5 req/min rate limit.
+#
+#   kubectl apply  -f Week5/load/load-generator.yaml     # start  (~35 req/s total)
+#   kubectl delete -f Week5/load/load-generator.yaml     # stop
+#
+# Kept outside the Helm chart on purpose: it's a test tool, not part of the application,
+# and ArgoCD leaves resources it didn't create alone.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator
+  namespace: microservices
+  labels:
+    app: load-generator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: load-generator
+  template:
+    metadata:
+      labels:
+        app: load-generator
+        sidecar.istio.io/inject: "true"
+      annotations:
+        # start fortio only after the sidecar is ready, otherwise the first requests fail
+        proxy.istio.io/config: '{ "holdApplicationUntilProxyStarts": true }'
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+      containers:
+        # fortio = Istio's own load-testing tool. "-t 0" = run until the pod is deleted.
+        - name: backend-health
+          image: fortio/fortio:latest
+          args: ["load", "-qps", "15", "-c", "3", "-t", "0", "-allow-initial-errors", "-loglevel", "Error",
+                 "http://backend:3000/health"]
+          resources: &res
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+        - name: backend-info
+          image: fortio/fortio:latest
+          args: ["load", "-qps", "5", "-c", "2", "-t", "0", "-allow-initial-errors", "-loglevel", "Error",
+                 "http://backend:3000/info"]
+          resources: *res
+        - name: frontend-ui
+          image: fortio/fortio:latest
+          args: ["load", "-qps", "10", "-c", "2", "-t", "0", "-allow-initial-errors", "-loglevel", "Error",
+                 "http://frontend-service/"]
+          resources: *res
+        # frontend Nginx -> /api proxy -> backend (exercises the frontend->backend mTLS hop)
+        - name: frontend-api
+          image: fortio/fortio:latest
+          args: ["load", "-qps", "5", "-c", "2", "-t", "0", "-allow-initial-errors", "-loglevel", "Error",
+                 "http://frontend-service/api/info"]
+          resources: *res
