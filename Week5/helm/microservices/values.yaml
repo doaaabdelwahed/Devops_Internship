@@ -10,7 +10,7 @@ frontend:
     # Built and pushed by the CI pipeline. The tag is updated automatically by CI
     # (job "update-manifests") and deployed by ArgoCD — don't edit it by hand.
     repository: ghcr.io/doaaabdelwahed/devops-internship-frontend
-    tag: "sha-e3d78bf"
+    tag: "sha-dcea593"
     pullPolicy: IfNotPresent # sha-* tags never change, so the cached image is always correct
   port: 8080
   service:
@@ -30,7 +30,7 @@ backend:
   replicaCount: 1
   image:
     repository: ghcr.io/doaaabdelwahed/devops-internship-backend
-    tag: "sha-e3d78bf"
+    tag: "sha-dcea593"
     pullPolicy: IfNotPresent
   port: 3000
   service:
@@ -90,17 +90,17 @@ monitoring:
     enabled: true
     runbookBaseUrl: https://github.com/doaaabdelwahed/Devops_Internship/blob/master/Week5/docs/RUNBOOK.md
     highLatency:
-      p95Ms: 500          # p95 latency above this ...
-      for: 2m             # ... for this long
+      p95Ms: 500 # p95 latency above this ...
+      for: 2m # ... for this long
     highErrorRate:
-      percent: 5          # share of 5xx responses
-      minRps: 0.1         # ignore services with almost no traffic
+      percent: 5 # share of 5xx responses
+      minRps: 0.1 # ignore services with almost no traffic
       for: 2m
     podCrashLooping:
-      restarts: 3         # restarts within the window below
+      restarts: 3 # restarts within the window below
       window: 10m
     serviceDown:
       for: 1m
     highMemory:
-      percent: 90         # working set vs. memory limit
+      percent: 90 # working set vs. memory limit
       for: 5m
