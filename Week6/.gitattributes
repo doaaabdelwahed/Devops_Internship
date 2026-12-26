@@ -1,0 +1,5 @@
+# LF everywhere, so the scripts also run when the repo is checked out on Windows
+* text=auto eol=lf
+*.png binary
+*.PNG binary
+*.ico binary

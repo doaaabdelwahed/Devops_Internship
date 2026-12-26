@@ -1,0 +1,92 @@
+# Argo Rollouts "Rollout": a Deployment replacement with a canary strategy (Week 6).
+# On every change of the pod template (new image tag, env var, ...) the controller starts ONE
+# canary pod next to the stable one and moves traffic to it step by step by editing the route
+# weights of the Istio VirtualService "backend". Prometheus decides whether it may continue.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: backend
+    version: v1
+spec:
+  replicas: {{ .Values.backend.replicaCount }}
+  revisionHistoryLimit: 5
+  # Going back to one of the last N versions (git revert) skips the canary steps: rollbacks are fast
+  rollbackWindow:
+    revisions: {{ .Values.backend.canary.rollbackWindowRevisions }}
+  # Canary pod not Ready in time (crash, bad image)? Abort instead of waiting forever
+  progressDeadlineSeconds: {{ .Values.backend.canary.progressDeadlineSeconds }}
+  progressDeadlineAbort: true
+  strategy:
+    canary:
+      stableService: backend-stable   # the controller adds the stable / canary pod hash
+      canaryService: backend-canary   # to the selectors of these two Services
+      trafficRouting:
+        istio:
+          virtualService:
+            name: backend
+            routes: [primary]
+      # Runs in the background from this step until the end of the rollout.
+      # Failed -> abort, all traffic back to stable. Inconclusive -> pause and wait for a human.
+      analysis:
+        templates:
+          - templateName: backend-canary-health
+        startingStep: {{ .Values.backend.canary.analysis.startingStep }}
+      steps:
+        {{- toYaml .Values.backend.canary.steps | nindent 8 }}
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+        version: v1
+        {{- if .Values.istio.enabled }}
+        sidecar.istio.io/inject: "true"
+        {{- end }}
+      {{- if .Values.backend.metrics.enabled }}
+      annotations:
+        # Istio rewrites these to its own port 15020 and merges the app metrics with Envoy's,
+        # so Prometheus scrapes one plain-HTTP endpoint and STRICT mTLS stays untouched.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.backend.port | quote }}
+        prometheus.io/path: {{ .Values.backend.metrics.path | quote }}
+      {{- end }}
+    spec:
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      containers:
+        - name: backend
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          env:
+            - name: CHAOS_ENABLED
+              value: {{ .Values.backend.chaos.enabled | quote }}
+            # Shown by GET /info, so you can see which version answered
+            - name: APP_RELEASE
+              value: {{ .Values.backend.image.tag | quote }}
+            # Simulated bad release (load/canary-demo.sh). Changing these starts a canary
+            - name: FAULT_ERROR_PERCENT
+              value: {{ .Values.backend.fault.errorPercent | quote }}
+            - name: FAULT_LATENCY_MS
+              value: {{ .Values.backend.fault.latencyMs | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.backend.port }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.backend.healthCheck.path }}
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.backend.healthCheck.path }}
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}

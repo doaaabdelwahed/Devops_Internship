@@ -1,0 +1,12 @@
+# Apply with: kubectl patch configmap argocd-cm -n argocd --patch-file Week6/argocd/argocd-cm-patch.yaml
+data:
+  # Check Git every 60s instead of the default (~3 minutes), so syncs happen faster.
+  timeout.reconciliation: 60s
+  # On Minikube Kong's LoadBalancer has no external IP, so ArgoCD would show the Ingresses (and the
+  # whole app) as "Progressing" forever unless "minikube tunnel" is running. Treat them as healthy;
+  # scripts/e2e-test.sh checks that Kong really routes.
+  resource.customizations.health.networking.k8s.io_Ingress: |
+    hs = {}
+    hs.status = "Healthy"
+    hs.message = "Not checked: no LoadBalancer IP on Minikube"
+    return hs

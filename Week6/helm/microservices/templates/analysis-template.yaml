@@ -1,0 +1,53 @@
+{{- $a := .Values.backend.canary.analysis }}
+{{- $canary := printf "reporter=\"source\", destination_service_namespace=\"%s\", destination_service_name=\"backend-canary\"" .Release.Namespace }}
+# Is the canary healthy? Argo Rollouts runs these PromQL queries every {{ $a.interval }} during a rollout.
+# reporter="source" = measured by the callers' sidecars. It also sees requests that never reached
+# the canary (connection refused, reset), and it is the side that knows which Service was chosen.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: backend-canary-health
+  namespace: {{ .Release.Namespace }}
+spec:
+  metrics:
+    # 1) Enough traffic to judge? Neither condition true = Inconclusive = the rollout pauses.
+    #    Without this check a canary that gets no requests would look perfect and be promoted.
+    - name: traffic
+      interval: {{ $a.interval }}
+      inconclusiveLimit: 3
+      successCondition: len(result) > 0 && result[0] >= {{ $a.minRps }}
+      failureCondition: "false"
+      provider:
+        prometheus:
+          address: {{ $a.prometheusUrl }}
+          query: |
+            sum(rate(istio_requests_total{ {{- $canary -}} }[{{ $a.window }}]))
+
+    # 2) Share of failed requests (5xx, or 0 = no response at all), in percent
+    - name: error-rate
+      interval: {{ $a.interval }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= {{ $a.maxErrorPercent }}
+      provider:
+        prometheus:
+          address: {{ $a.prometheusUrl }}
+          query: |
+            100 * (
+              sum(rate(istio_requests_total{ {{- $canary }}, response_code=~"5..|0"}[{{ $a.window }}]))
+              or vector(0)
+            )
+            /
+            sum(rate(istio_requests_total{ {{- $canary -}} }[{{ $a.window }}]))
+
+    # 3) p95 latency in milliseconds
+    - name: latency-p95
+      interval: {{ $a.interval }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= {{ $a.maxP95Ms }}
+      provider:
+        prometheus:
+          address: {{ $a.prometheusUrl }}
+          query: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(istio_request_duration_milliseconds_bucket{ {{- $canary -}} }[{{ $a.window }}]))
+            )

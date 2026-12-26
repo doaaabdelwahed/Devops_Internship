@@ -1,0 +1,56 @@
+# ArgoCD Application: watches the Helm chart in Git and keeps the cluster in sync with it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: microservices
+  namespace: argocd
+  annotations:
+    # Send a Slack message when a sync fails (see notifications-cm.yaml)
+    notifications.argoproj.io/subscribe.on-sync-failed.slack: ""
+    notifications.argoproj.io/subscribe.on-health-degraded.slack: ""
+    # Optional: uncomment to also get a message on every successful sync
+    # notifications.argoproj.io/subscribe.on-sync-succeeded.slack: ""
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io   # deleting the app also deletes what it deployed
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/doaaabdelwahed/Devops_Internship.git
+    targetRevision: master
+    path: Week6/helm/microservices
+    helm:
+      releaseName: microservices
+      valueFiles:
+        - values.yaml
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: microservices
+
+  # Argo Rollouts changes the canary/stable weights in the cluster while Git keeps saying 100/0.
+  # Without this, self-heal would see drift and reset the traffic split in the middle of a rollout.
+  ignoreDifferences:
+    - group: networking.istio.io
+      kind: VirtualService
+      name: backend
+      jqPathExpressions:
+        - .spec.http[].route[].weight
+
+  syncPolicy:
+    automated:
+      prune: true      # delete resources that were removed from Git
+      selfHeal: true   # undo manual changes made with kubectl
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true          # don't re-apply resources that didn't change ...
+      - RespectIgnoreDifferences=true    # ... and leave ignored fields alone when applying
+    managedNamespaceMetadata:
+      labels:
+        istio-injection: enabled   # keep Istio sidecar injection on the namespace
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m

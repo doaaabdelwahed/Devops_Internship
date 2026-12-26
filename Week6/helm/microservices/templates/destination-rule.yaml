@@ -1,0 +1,16 @@
+{{- if and .Values.istio.enabled .Values.istio.mtls.enabled }}
+# Callers always use Istio mTLS to reach the backend, whichever version answers
+{{- range $host := list "backend" "backend-stable" "backend-canary" }}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ $host }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  host: {{ $host }}.{{ $.Release.Namespace }}.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+{{- end }}
+{{- end }}

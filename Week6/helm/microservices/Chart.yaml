@@ -1,0 +1,6 @@
+apiVersion: v2
+name: microservices
+description: NestJS backend + Angular/Nginx frontend with Istio sidecars, strict mTLS, Kong, Prometheus/Grafana observability and Argo Rollouts canary releases
+type: application
+version: 0.4.0
+appVersion: "1.0"

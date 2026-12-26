@@ -1,0 +1,20 @@
+# Traffic split for canary releases. Git always says 100/0; during a rollout Argo Rollouts edits the
+# two weights in the cluster (ArgoCD ignores exactly those fields, see argocd/application.yaml).
+# Istio applies it in the CALLER's sidecar, so Kong, the frontend and the load generator all follow it.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: backend
+  namespace: {{ .Release.Namespace }}
+spec:
+  hosts:
+    - backend.{{ .Release.Namespace }}.svc.cluster.local
+  http:
+    - name: primary              # referenced by the Rollout
+      route:
+        - destination:
+            host: backend-stable
+          weight: 100
+        - destination:
+            host: backend-canary
+          weight: 0
