@@ -268,23 +268,6 @@ Results of my runs:
 | | Bad release (latency) | | — | | |
 | | Rebuild from scratch | — | — | | |
 
-## Screenshots
-
-Saved in `Week6/Week6_screenshots/`:
-
-| File | What it shows |
-|---|---|
-| `01_bootstrap_done.png` | End of `bootstrap.sh`, all pods running |
-| `02_e2e_test.png` | `e2e-test.sh`: all checks passed |
-| `03_ci_run.png` | The GitHub Actions run (3 stages) |
-| `04_argocd_app.png` | ArgoCD: Synced / Healthy, with the Rollout in the tree |
-| `05_canary_progress.png` | `kubectl argo rollouts get rollout backend`: paused at 25 % or 50 %, AnalysisRun running |
-| `06_grafana_canary.png` | Grafana, row *Canary release*: traffic split of a good release |
-| `07_canary_aborted.png` | The same command after a bad release: Degraded, AnalysisRun failed |
-| `08_grafana_rollback.png` | Grafana: canary error rate above the red line, traffic back to 0 % |
-| `09_slack_canary_aborted.png` | The Slack message |
-| `10_kong_api.png` | `curl -H "apikey: ..." localhost:8080/api/info` with `release` and `pod` |
-
 ---
 
 ## Project structure
