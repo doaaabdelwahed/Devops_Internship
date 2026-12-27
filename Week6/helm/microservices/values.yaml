@@ -10,7 +10,7 @@ frontend:
     # Built and pushed by the CI pipeline. The tag is updated automatically by CI
     # (job "update-manifests") and deployed by ArgoCD — don't edit it by hand.
     repository: ghcr.io/doaaabdelwahed/devops-internship-frontend
-    tag: "sha-dcea593"
+    tag: "sha-31db0fb"
     pullPolicy: IfNotPresent # sha-* tags never change, so the cached image is always correct
   port: 8080
   service:
@@ -30,7 +30,7 @@ backend:
   replicaCount: 1
   image:
     repository: ghcr.io/doaaabdelwahed/devops-internship-backend
-    tag: "sha-dcea593"
+    tag: "sha-31db0fb"
     pullPolicy: IfNotPresent
   port: 3000
   service:
@@ -63,13 +63,13 @@ backend:
     # setWeight = % of requests sent to the canary (Istio), pause = how long to stay there
     steps:
       - setWeight: 10
-      - pause: { duration: 60s } # warm up: collect one minute of canary metrics
-      - pause: { duration: 60s } # analysis starts here, still at 10%
+      - pause: {duration: 60s} # warm up: collect one minute of canary metrics
+      - pause: {duration: 60s} # analysis starts here, still at 10%
       - setWeight: 25
-      - pause: { duration: 90s }
+      - pause: {duration: 90s}
       - setWeight: 50
-      - pause: { duration: 90s }
-      # after the last step: 100% and the canary becomes the new stable
+      - pause: {duration: 90s}
+        # after the last step: 100% and the canary becomes the new stable
     progressDeadlineSeconds: 300
     rollbackWindowRevisions: 2
     analysis:
